@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -206,6 +207,112 @@ class AuthorDeskTests(unittest.TestCase):
                     self.assertIn("OEBPS/" + link.attrib["href"], zf.namelist())
             self.assertEqual(source.read_bytes(), before)
             self.assertFalse(report["canon_write"])
+
+    def test_empty_manuscript_export_creates_no_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "chapters").mkdir()
+            (root / "scenes").mkdir()
+            adapter = SimpleNamespace(project_root=root, project_id="empty")
+            for output in (None, root / "custom" / "exports"):
+                with self.subTest(output=output):
+                    with self.assertRaisesRegex(ValueError, "no chapter or scene documents"):
+                        export_manuscript(adapter, output_dir=output)
+            self.assertFalse((root / "workbench").exists())
+            self.assertFalse((root / "custom").exists())
+
+    def test_empty_manuscript_export_preserves_existing_artifacts(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out = root / "exports"
+            out.mkdir()
+            originals = {"empty.md": b"previous markdown", "empty.epub": b"previous epub",
+                         "export-report.json": b"previous report"}
+            for name, content in originals.items():
+                (out / name).write_bytes(content)
+            adapter = SimpleNamespace(project_root=root, project_id="empty")
+            with self.assertRaisesRegex(ValueError, "no chapter or scene documents"):
+                export_manuscript(adapter, output_dir=out)
+            self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, originals)
+
+    def test_initialized_scaffold_is_not_a_manuscript(self):
+        # Real initializer, synthetic project only.
+        repo = Path(__file__).resolve().parents[4]
+        init = repo / "skills/long-form-novel-writer/scripts/init_novel_project.py"
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(
+                [sys.executable, str(init), "--title", "Synthetic Empty Scaffold",
+                 "--slug", "empty-scaffold", "--root", td],
+                check=True, capture_output=True, encoding="utf-8",
+            )
+            root = Path(td) / "empty-scaffold"
+            source = root / "scenes" / "README.md"
+            self.assertTrue(source.is_file())
+            before = source.read_bytes()
+            result = subprocess.run(
+                [sys.executable, "-m", "novel_judge.cli", "export-manuscript", str(root)],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True, encoding="utf-8",
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("no chapter or scene documents", result.stderr)
+            self.assertFalse((root / "workbench" / "exports").exists())
+            self.assertEqual(source.read_bytes(), before)
+
+    def test_manuscript_export_admits_first_nonempty_tier(self):
+        scenarios = (
+            ("legacy", "scenes/001.md", []),
+            ("interactive", "interactive/scenes/001.MD", ["scenes/001.md"]),
+            ("chapter", "chapters/001.md", ["interactive/scenes/001.md", "scenes/001.md"]),
+        )
+        namespaces = {"opf": "http://www.idpf.org/2007/opf", "x": "http://www.w3.org/1999/xhtml"}
+        for label, winner, lower in scenarios:
+            with self.subTest(tier=label), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                fixtures = {
+                    "chapters/README.md": "# 合成說明一\n",
+                    "interactive/scenes/ReadMe.MD": "# 合成說明二\n",
+                    "scenes/README.md": "# 合成說明三\n",
+                    winner: "# 合成正稿\n門往裡開。\n",
+                    **{path: "# 不在本次匯出\n" for path in lower},
+                }
+                for name, text in fixtures.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(text.encode("utf-8"))
+                (root / "chapters" / "notes.md").mkdir()
+                report = export_manuscript(SimpleNamespace(project_root=root, project_id="synthetic"))
+                self.assertEqual(report["document_count"], 1)
+                self.assertFalse(report["canon_write"])
+                md = Path(report["markdown_path"]).read_text(encoding="utf-8")
+                self.assertEqual(md.count("合成正稿"), 1)
+                self.assertIn("門往裡開。", md)
+                self.assertNotIn("合成說明", md)
+                self.assertNotIn("不在本次匯出", md)
+                with zipfile.ZipFile(report["epub_path"]) as epub:
+                    opf = ET.fromstring(epub.read("OEBPS/content.opf"))
+                    items = {item.attrib["id"]: item.attrib["href"]
+                             for item in opf.findall("opf:manifest/opf:item", namespaces)}
+                    spine = opf.findall("opf:spine/opf:itemref", namespaces)
+                    self.assertEqual(len(spine), 1)
+                    page = ET.fromstring(epub.read("OEBPS/" + items[spine[0].attrib["idref"]]))
+                    self.assertEqual(page.find("x:body/x:h1", namespaces).text, "合成正稿")
+                    self.assertIn("門往裡開。", "".join(page.itertext()))
+                self.assertEqual({name: (root / name).read_bytes() for name in fixtures},
+                                 {name: text.encode("utf-8") for name, text in fixtures.items()})
+
+    def test_one_chapter_export_still_preserves_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "chapters").mkdir()
+            chapter = root / "chapters" / "001.md"
+            original = "# 合成章節\n門開了。\n".encode("utf-8")
+            chapter.write_bytes(original)
+            adapter = SimpleNamespace(project_root=root, project_id="one")
+            report = export_manuscript(adapter)
+            self.assertEqual(report["document_count"], 1)
+            self.assertTrue(Path(report["epub_path"]).is_file())
+            self.assertEqual(chapter.read_bytes(), original)
 
     def test_workbench_refresh_writes_projection_only(self):
         with tempfile.TemporaryDirectory() as td:
