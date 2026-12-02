@@ -6,28 +6,47 @@ import html
 import json
 import re
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
-from .canonical import now_iso, sha256_json
+from .canonical import sha256_json
 
 EXPORT_SCHEMA = "minis.manuscript-export.v1"
 _MD_HEADING = re.compile(r"^#\s+(.+)$", re.M)
+_XML_FORBIDDEN = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _validate_xml_text(title: str, docs: list[dict[str, Any]]) -> None:
+    """Reject XML 1.0-invalid input before creating or replacing any export."""
+    if _XML_FORBIDDEN.search(title):
+        raise ValueError("Publication title contains a character forbidden by XML 1.0")
+    for doc in docs:
+        if _XML_FORBIDDEN.search(doc["title"]) or _XML_FORBIDDEN.search(doc["text"]):
+            raise ValueError("Manuscript document contains a character forbidden by XML 1.0")
 
 
 def _collect_documents(project_root: Path) -> list[dict[str, Any]]:
     docs: list[dict[str, Any]] = []
-    chapter_dir = project_root / "chapters"
-    scene_dir = project_root / "interactive" / "scenes"
-    if chapter_dir.is_dir() and any(chapter_dir.glob("*.md")):
-        paths = sorted(chapter_dir.glob("*.md"))
-        kind = "chapter"
-    elif scene_dir.is_dir():
-        paths = sorted(scene_dir.glob("*.md"))
-        kind = "scene"
+    tiers = (
+        (project_root / "chapters", "chapter"),
+        (project_root / "interactive" / "scenes", "scene"),
+        (project_root / "scenes", "scene"),
+    )
+    for directory, kind in tiers:
+        if not directory.is_dir():
+            continue
+        paths = sorted(
+            path for path in directory.iterdir()
+            if path.name.casefold().endswith(".md")
+            and path.name.casefold() != "readme.md"
+            and path.is_file()
+        )
+        if paths:
+            break
     else:
-        paths = sorted((project_root / "scenes").glob("*.md")) if (project_root / "scenes").is_dir() else []
-        kind = "scene"
+        return docs
     for index, path in enumerate(paths, start=1):
         text = path.read_text(encoding="utf-8")
         title_match = _MD_HEADING.search(text)
@@ -42,6 +61,15 @@ def _collect_documents(project_root: Path) -> list[dict[str, Any]]:
             "chars": len(text),
         })
     return docs
+
+
+def _body_without_leading_title(doc: dict[str, Any]) -> str:
+    """Remove only the first-line heading already emitted as this document's title."""
+    text = doc["text"]
+    first_line, _, body = text.partition("\n")
+    heading = _MD_HEADING.fullmatch(first_line) if first_line.startswith(("# ", "#\t")) else None
+    title = heading.group(1).strip() if heading else ""
+    return body if title and title == doc["title"] else text
 
 
 def _markdown_book(title: str, docs: list[dict[str, Any]], *, frozen: bool) -> str:
@@ -67,7 +95,7 @@ def _xhtml(title: str, body: str) -> str:
     )
 
 
-def _write_epub(path: Path, title: str, docs: list[dict[str, Any]]) -> None:
+def _write_epub(path: Path, title: str, docs: list[dict[str, Any]], *, modified: str) -> None:
     container = (
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
         "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
@@ -89,6 +117,7 @@ def _write_epub(path: Path, title: str, docs: list[dict[str, Any]]) -> None:
 <dc:identifier id="bookid">{html.escape(title)}</dc:identifier>
 <dc:title>{html.escape(title)}</dc:title>
 <dc:language>zh-Hant</dc:language>
+<meta property="dcterms:modified">{html.escape(modified)}</meta>
 </metadata>
 <manifest>{''.join(manifest_items)}</manifest>
 <spine>{''.join(spine)}</spine>
@@ -108,7 +137,10 @@ def _write_epub(path: Path, title: str, docs: list[dict[str, Any]]) -> None:
         zf.writestr("OEBPS/nav.xhtml", nav)
         for doc in docs:
             item_id = f"doc{doc['index']:04d}"
-            zf.writestr(f"OEBPS/text/{item_id}.xhtml", _xhtml(doc["title"], doc["text"]))
+            zf.writestr(
+                f"OEBPS/text/{item_id}.xhtml",
+                _xhtml(doc["title"], _body_without_leading_title(doc)),
+            )
 
 
 def export_manuscript(adapter: Any, *, output_dir: str | Path | None = None) -> dict[str, Any]:
@@ -125,15 +157,16 @@ def export_manuscript(adapter: Any, *, output_dir: str | Path | None = None) -> 
     docs = _collect_documents(root)
     if not docs:
         raise ValueError("Cannot export manuscript: no chapter or scene documents found.")
+    _validate_xml_text(title, docs)
     out = Path(output_dir) if output_dir else (root / "workbench" / "exports")
     out.mkdir(parents=True, exist_ok=True)
     md_path = out / f"{adapter.project_id}.md"
     epub_path = out / f"{adapter.project_id}.epub"
-    md_path.write_text(_markdown_book(title, docs, frozen=freeze), encoding="utf-8")
-    _write_epub(epub_path, title, docs)
+    # EPUB 3 requires UTC, second precision, and a trailing Z.
+    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     report = {
         "schema": EXPORT_SCHEMA,
-        "generated_at": now_iso(),
+        "generated_at": generated_at,
         "project_id": adapter.project_id,
         "title": title,
         "frozen": freeze,
@@ -145,5 +178,14 @@ def export_manuscript(adapter: Any, *, output_dir: str | Path | None = None) -> 
         "note": "複本匯出；不修改 chapters／scenes／事件正典",
     }
     report["report_hash"] = sha256_json({k: v for k, v in report.items() if k != "report_hash"})
-    (out / "export-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_path = out / "export-report.json"
+    # Finish generating every artifact before replacing a previous export.
+    # The same-filesystem replaces are per file, not a multi-file transaction.
+    with TemporaryDirectory(prefix=".manuscript-export-", dir=out) as tmp:
+        stage = Path(tmp)
+        (stage / md_path.name).write_text(_markdown_book(title, docs, frozen=freeze), encoding="utf-8")
+        _write_epub(stage / epub_path.name, title, docs, modified=generated_at)
+        (stage / report_path.name).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for target in (md_path, epub_path, report_path):
+            (stage / target.name).replace(target)
     return report
