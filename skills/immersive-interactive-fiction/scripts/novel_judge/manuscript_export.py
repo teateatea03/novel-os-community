@@ -29,17 +29,24 @@ def _validate_xml_text(title: str, docs: list[dict[str, Any]]) -> None:
 
 def _collect_documents(project_root: Path) -> list[dict[str, Any]]:
     docs: list[dict[str, Any]] = []
-    chapter_dir = project_root / "chapters"
-    scene_dir = project_root / "interactive" / "scenes"
-    if chapter_dir.is_dir() and any(chapter_dir.glob("*.md")):
-        paths = sorted(chapter_dir.glob("*.md"))
-        kind = "chapter"
-    elif scene_dir.is_dir():
-        paths = sorted(scene_dir.glob("*.md"))
-        kind = "scene"
+    tiers = (
+        (project_root / "chapters", "chapter"),
+        (project_root / "interactive" / "scenes", "scene"),
+        (project_root / "scenes", "scene"),
+    )
+    for directory, kind in tiers:
+        if not directory.is_dir():
+            continue
+        paths = sorted(
+            path for path in directory.iterdir()
+            if path.name.casefold().endswith(".md")
+            and path.name.casefold() != "readme.md"
+            and path.is_file()
+        )
+        if paths:
+            break
     else:
-        paths = sorted((project_root / "scenes").glob("*.md")) if (project_root / "scenes").is_dir() else []
-        kind = "scene"
+        return docs
     for index, path in enumerate(paths, start=1):
         text = path.read_text(encoding="utf-8")
         title_match = _MD_HEADING.search(text)
@@ -148,6 +155,8 @@ def export_manuscript(adapter: Any, *, output_dir: str | Path | None = None) -> 
             meta = {}
     title = str(meta.get("title") or adapter.project_id)
     docs = _collect_documents(root)
+    if not docs:
+        raise ValueError("Cannot export manuscript: no chapter or scene documents found.")
     _validate_xml_text(title, docs)
     out = Path(output_dir) if output_dir else (root / "workbench" / "exports")
     out.mkdir(parents=True, exist_ok=True)
