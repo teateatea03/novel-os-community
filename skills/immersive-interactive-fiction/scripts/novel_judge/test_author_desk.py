@@ -130,6 +130,9 @@ class AuthorDeskTests(unittest.TestCase):
                 "T0003": "# 只有章名",
                 "T0004": "先出現的正文。\n# 刻意放在後面的標題\n",
                 "T0005": "#\t有定位字元的合成標題\n保留這行。",
+                "T0006": "#\n沒有章名的合成正文。\n",
+                "T0007": "# \t\n合成前段。\n# 真正的合成標題\n合成後段。\n",
+                "T0008": "# \u3000合成全形空白標題\n另一段合成正文。",
             }
             sources = {}
             for scene_id, text in fixtures.items():
@@ -150,6 +153,9 @@ class AuthorDeskTests(unittest.TestCase):
                 ("只有章名", ""),
                 ("刻意放在後面的標題", fixtures["T0004"]),
                 ("有定位字元的合成標題", "保留這行。"),
+                ("T0006", fixtures["T0006"]),
+                ("真正的合成標題", fixtures["T0007"]),
+                ("合成全形空白標題", "另一段合成正文。"),
             ]
             with zipfile.ZipFile(report["epub_path"]) as zf:
                 for index, (title, expected_body) in enumerate(expected, start=1):
@@ -166,6 +172,9 @@ class AuthorDeskTests(unittest.TestCase):
             self.assertIn(fixtures["T0002"].rstrip(), md)
             self.assertIn(fixtures["T0004"].rstrip(), md)
             self.assertIn(fixtures["T0005"], md)
+            self.assertIn("## 0006 · T0006\n\n#\n沒有章名的合成正文。", md)
+            self.assertIn("## 0007 · 真正的合成標題\n\n合成前段。", md)
+            self.assertIn("## 0008 · 合成全形空白標題\n\n另一段合成正文。", md)
             self.assertFalse(report["canon_write"])
             self.assertEqual({path: path.read_bytes() for path in sources}, sources)
 

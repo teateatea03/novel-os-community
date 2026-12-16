@@ -14,7 +14,8 @@ from typing import Any
 from .canonical import sha256_json
 
 EXPORT_SCHEMA = "minis.manuscript-export.v1"
-_MD_HEADING = re.compile(r"^#\s+(.+)$", re.M)
+# A title must be nonempty and on the same physical line as its marker.
+_MD_HEADING = re.compile(r"^#[^\S\r\n]+(\S[^\r\n]*)$", re.M)
 _XML_FORBIDDEN = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
