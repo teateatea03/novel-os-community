@@ -26,6 +26,8 @@ python3 -m novel_judge.cli cold-read <project-root> --path interactive/scenes/T0
 python3 -m novel_judge.cli open-beta <project-root> --draft-id beta-1
 ```
 
+書稿匯出依序檢查 `chapters/`、`interactive/scenes/`、`scenes/`，只匯出第一個有可用稿件的目錄，不合併目錄。只納入直接放在目錄下的 Markdown 檔（`.md` 不分大小寫），保留 `README.md`（不分大小寫）供說明用；如果正文曾用這個檔名，請先另取檔名。沒有可用稿件時不建立或覆寫匯出檔；只有標題的稿件仍可匯出。
+
 機器 `inspect-prose`／`cold-read` 是預掃，不是 beta。真人問卷與共識規則見 `references/judge-practitioner-methods.md`。
 
 
