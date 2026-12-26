@@ -7,6 +7,7 @@ smells are warnings only. This still does not claim a full developmental edit.
 from __future__ import annotations
 import argparse, json, re, sys
 from pathlib import Path
+from serial_brief import serial_brief
 
 # Allow importing novel_judge from the interactive skill package.
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +56,23 @@ def main():
     ledger = root / 'reader-ledger.md'
     if not ledger.exists():
         issue(out, 'P1', 'Timeline & Plot Logic', '缺少讀者資訊帳本', str(path), 'reader-ledger.md absent', '建立帳本並回寫本章資訊投放', code='MISSING_READER_LEDGER')
+    brief = serial_brief(root, a.chapter)
+    if brief['manual'] or brief['items_omitted']:
+        issue(out, 'P2', 'Timeline & Plot Logic', '連載排程需要人工核對',
+              f"待查 {len(brief['manual']) + brief['manual_omitted']} 項",
+              f"另有 {brief['items_omitted']} 項提醒未列出",
+              '依 serial_brief 的檔名與行號，核對原始帳本的格式、狀態與期限。',
+              code='SERIAL_REVIEW')
+    actions = {'revisit': '再出現', 'payoff': '回收', 'answer': '回應讀者問題'}
+    for item in brief['items']:
+        if item['timing'] not in {'overdue', 'due'}:
+            continue
+        when = '已過期' if item['timing'] == 'overdue' else '本章到期'
+        issue(out, 'P2', 'Timeline & Plot Logic',
+              f"{item['id']} 的{actions[item['action']]}提醒{when}，請核對實稿",
+              f"{item['file']}:{item['line']}", f"預定至第 {item['end']} 章，本章為第 {brief['chapter']} 章",
+              '回讀場景，標明實際進展或延期理由。重提線索不等於回答問題。',
+              code='SERIAL_' + item['action'].upper())
     for required, cat in [('timeline.md', 'Timeline & Plot Logic'), ('current-state.md', 'Factual & Detail'), ('knowledge-matrix.md', 'Characterization')]:
         if not (root / required).exists():
             issue(out, 'P1', cat, f'缺少核心帳本：{required}', str(path), required, '初始化或補回帳本', code='MISSING_LEDGER')
@@ -96,6 +114,7 @@ def main():
         'chapter': a.chapter,
         'status': status,
         'issues': out,
+        'serial_brief': brief,
         'authority': authority,
         'may_commit': authority['commit']['may_commit'],
         'note': 'Heuristic + Narrative QA. Not a full developmental edit. Author may override non-P0 with recorded decision. Behavior Prediction Lock remains separate.',

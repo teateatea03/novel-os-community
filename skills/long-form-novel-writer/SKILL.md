@@ -1,7 +1,7 @@
 ---
 name: long-form-novel-writer
 metadata:
-  version: "3.3.1"
+  version: "3.4.0"
 description: 當使用者要求寫長篇小說、繼續小說、長篇連載、寫第X章、續寫下一章、補完／研究斷更或未完成小說、重建原作者可能意圖、設計替代結局、重寫章節、維持角色一致性、管理時間線、世界觀／地理／制度／科技／魔法／歷史連續性、建立／更新／查詢小說世界資料庫、世界觀知識庫、地點／派系／資源／規則圖譜、建立／更新／查詢特殊物資料庫（道具、鎧甲、機體、機器人、載具、武器、神器、裝置與裝備系統）、人物／事件／派系關係圖譜、追蹤伏筆、改綱影響、避免重複內容、成人小說／成熟關係／親密敘事，或要求讓小說更像人寫、去 AI 味、調整自然度、改善台灣繁中、修復角色同聲、校準作者聲音時使用。強制連動 human-behavior-personality-consultant 校準人物行為，自動連動 novel-worldbuilding-architect 校準世界系統；以 novel-world-database-builder 保存世界層資料，以 special-object-database-builder 保存特殊物本體、版本、能力、限制、狀態與生命週期，並以 knowledge-relationship-graph／Graphify 建立跨文件的世界／人物／特殊物／事件—關係—證據—時間索引和級聯影響；未完成作品先連動 unfinished-novel-completion 建立來源／版本／意圖／分支／權利交接包；內容與風格鎖定後連動 novel-human-voice-editor 作最後文字層修訂；連動 novel-style-craft-director 建立風格契約與防漂移。依作者成人內容契約追蹤設定，不另設成人技能層硬性阻斷，但所選模型／供應商規則仍獨立生效。以可持久化聖經、世界資料庫、特殊物資料庫、圖譜、角色檔、行為模型、風格表、狀態與伏筆帳本維持連續性。
 ---
 
@@ -153,6 +153,8 @@ project/
 
 ### 分層規劃與場景卡
 
+開篇、參考作品拆解、章末銜接或改編交接見 [從開篇到回收](references/serial-craft.md)。前三章連讀時，用實稿指出讀者何時看見困境、選擇與第一個結果。已改變的關係或判斷也算進展。參考作品只取可重建的作用機制。
+
 - 總綱 → `volumes/volume-001.md` → `chapter-plans/chapter-001.md` → `scenes/scene-001-01.md`。載入 `templates/volume-plan.md`、`chapter-plan.md`、`scene-card.md`，不要把每個 Beat 鎖死成不可發現的正文。
 - 每個場景卡必填目標、阻力、風險、策略、轉折、進／離場狀態、前後繼因果、世界限制、心理行為鏈、讀者資訊與狀態差分。場景 `[PLAN]`、`[DRAFT]`、`[CANON]` 狀態獨立維護。
 - 卷級情緒與進度依 `references/pacing-and-emotion.md` 作提醒；禁止把曲線或固定懸崖當鐵律。
@@ -160,6 +162,8 @@ project/
 ### 讀者資訊帳本
 
 載入 `references/reader-information.md` 與 `templates/reader-ledger.md`。角色「知道什麼」存於 knowledge matrix；讀者「文本可知／可推論／被引導誤信／仍被保留」只存於 `reader-ledger.md`。每個場景回寫新增、確認、誤導、反轉或保留，並記資訊載體、最後重提、最晚回應及章末最強未解問題。
+
+技能類優先使用 Rust。以下既有工具與新檢查共用 Python 3.10+ 標準庫、UTF-8 檔案。章前執行 `python3 scripts/serial_brief.py --root <project> --chapter chapter-003` 或使用 `novel_os_serial_brief`。依行號回讀相關帳本及正文，處理未涵蓋的項目。無執行環境時手動核對。章後 `chapter_gate.py` 也會附上同一份提醒，不會自動判定回收。
 
 ### Context Builder 與檢索
 
@@ -262,7 +266,7 @@ context pack 採關鍵詞 TF-IDF 與結構帳本小幅保底，輸出來源檔�
 3. 本章相關 `world-bible.md`、`world-rules.md`、`knowledge-matrix.md`、地點與派系檔
 4. `current-state.md` 與 `behavior-models.md`
 5. 本章相關人物檔
-6. `timeline.md` 與 `plot-threads.md`
+6. `timeline.md`、`plot-threads.md` 與 `reader-ledger.md`。區分作者計畫、角色知情與讀者可見的證據，保留未揭露的答案
 7. 最近 1–3 章摘要
 8. 上一章尾段；涉及呼應時再搜尋更早正文
 9. 本章章綱與使用者最新指示
@@ -382,6 +386,7 @@ C｜低機率但成立｜高衝擊且仍符合設定的方向｜心理合理性�
 - 摘要用於跨越無決策價值的時間；場景用於選擇、衝突、揭露和關係變化。
 - 高張力後可有恢復段，但恢復段仍須改變關係、理解或計畫。
 - 章末不必每次硬做懸崖；可用新問題、不可逆選擇、情感餘波或意義翻轉收束。
+- 把上章的實際停點對到本章第一個後果。若換線，說清延後原因和何時回看。收尾只寫到本章該出現的動作，讓下一場有事可做。
 
 ### 對話
 
@@ -421,7 +426,7 @@ C｜低機率但成立｜高衝擊且仍符合設定的方向｜心理合理性�
 3. 依本章工藝路由載入 `../novel-style-craft-director/SKILL.md` 與相應參考包，檢查類型承諾和風格漂移；成人內容檢查是否符合作者設定的角色、關係、尺度、界線、權力、敘事立場與後續影響。
 4. 內容與風格鎖定後，載入 `../novel-human-voice-editor/SKILL.md`，以 `chapter-gate` 先診斷，再依作者指定尺度做文字層修訂；保留正典、視角、資訊權限、人物行為橋樑、類型承諾與作者聲音。人味修訂版本先標 `[DRAFT]`，不得直接覆寫 `[CANON]`。
 5. 在上述人味修訂完成且內容差分可回查後，若宿主已安裝且來源與授權經確認，才執行 `lieflat-less-ai-tone` 白名單 pass；否則記為未執行，不猜測規則。執行前先讀 `<SKILLS_ROOT>/lieflat-less-ai-tone/SKILL.md`，只處理其明示 11 類規則與豁免。不得補資料、改劇情、重排段落、拆段製造節奏、強加人稱或修改未命中的文字。Humanizer-zh 的 31 條只在人味診斷需要時作線索，不能冒充這個外部 pass；外部技能可用時，也不能改白名單未命中的字。記錄實際套用規則編號（可為空）、結構／保護層結果與衝突 WARN；不得輸出 AI 分數或宣稱通過偵測。整合契約見 `references/lieflat-less-ai-tone-integration.md`。
-6. 做內容差分、連續性、重複、伏筆與狀態更新。
+6. 做內容差分、連續性、重複、伏筆與狀態更新。用實稿章場核對承諾和回報，區分重提與揭曉。需要讀者視角時按 [隔離盲讀](references/reviewer-protocol.md) 執行，區分實際讀感和作者意圖。
 7. 載入 `../knowledge-relationship-graph/SKILL.md`，從已核准狀態差分回寫實體／事件／關係／時間／證據，validate 並更新 Graphify 視覺化；草稿只以 [DRAFT]／planned 寫入。詳細欄位見 `continuity-ledger-template.md`。
 
 ### 1. 世界規則與結構檢查

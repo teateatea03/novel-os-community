@@ -200,9 +200,13 @@ class NovelOS:
         if operation == "validate_graph":
             return self._run("knowledge-relationship-graph", "relationship_graph.py",
                              ["validate", "--root", str(root)], root)
+        if operation == "serial_brief":
+            return self._run("long-form-novel-writer", "serial_brief.py",
+                             ["--root", str(root), "--chapter", args["chapter"]], root)
         if operation == "build_context":
             return self._run("long-form-novel-writer", "build_context_pack.py",
                              ["--root", str(root), "--chapter", args["chapter"],
+                              "--profile", args.get("profile", "research"),
                               "--query", args.get("query", ""), "--context-window",
                               str(args.get("context_window", 65536)), "--context-policy", "lossless-addressable"], root)
         if operation in {"inspect_prose", "resume_project"}:

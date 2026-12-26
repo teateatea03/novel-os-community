@@ -4,6 +4,7 @@
 
 - **continuity**：只找可由雙證據支持的矛盾；不評論喜好。
 - **beta-reader**：描述讀者理解、困惑、期待與情緒效果；不重寫成自己的風格。
+- **blind-reader**：只看指定章稿，檢查開篇的回報、相鄰章的承接和資訊差。與會讀取背景資料的 `beta-reader` 分開。
 - **style-editor**：依 `style-sheet.md` 查可定位漂移、角色同聲與無效重複。
 
 ## 證據契約
@@ -11,6 +12,21 @@
 
 ## 深度 sweep 時機
 每卷中點、每 10 章、重大改綱後、卷末。輸入以 context pack、最近章節、帳本和風格契約為主，避免無差別塞全稿。不同 reviewer 應分開呼叫，避免一個模型同時扮演作者、讀者與裁判造成角色污染。
+
+## 隔離盲讀
+
+想知道讀者能從文中看出什麼時，先用無作者筆記、無劇透對話歷史的新讀者視角。請按章記下當時的理解、想等的結果、第一次改變判斷的原句與仍保留的疑問。編輯者再對照章綱和讀者帳本。若必須知道謎底才看得懂，優先找能讓選擇成立的一處可見線索，保留尚未到期的答案。
+
+有獲准的獨立模型與宿主橋接時，從 `long-form-novel-writer` 執行。以下會呼叫模型，並將回覆寫入專案 `reviews/`。未授權時可人工試讀，明示實際讀過的範圍。
+
+```sh
+python3 scripts/independent_review.py --root PROJECT --chapter chapter-003 --role blind-reader --blind-window 3 --model MODEL
+```
+
+- 預設只送指定章。`--blind-window 2` 或 `3` 依序加入前一或前兩章，使用等寬編號 `chapter-NNN.md`。跨章模式適合找承接斷裂。若要量測每章揭曉前的反應，逐章在隔離的會話試讀，避免後見之明。
+- 不讀風格表、設定、期限、未來章節或預設 context pack，拒絕自訂 `--context-pack`。缺章、空白稿不交給模型。`context_receipt.reading_order` 記錄傳送順序，任何已讀章稿變動都會讓舊結果失效。宿主仍須自行確保模型無前次對話、外部檢索與未授權存取。
+- 只需製作單章閱讀資料時，`build_context_pack.py --root PROJECT --chapter chapter-003 --profile blind_read` 僅取該章，禁用 `--query`。需容納完整章稿，超過 `--budget`、`--top-k` 或模型輸入預算會拒絕建立。新版將盲讀資料放在 `context-packs/blind_read/`，與編輯資料分開。僅使用本次成功建立、確認 `profile` 和來源相符的結果。獨立盲讀直接讀正文，不需要先建包。
+- 兩個入口都會照實傳遞選定章稿中的文字。先移出稿內的編輯註解與答案。任何回覆仍只屬 `machine_suggestion`，讀者感受與編輯建議不得自動阻擋正典提交。
 
 ## 成本與失敗
 模型不可用、JSON 不合法或超時時，保留原始回傳與 WARN；不阻止正文保存。除非作者設定 fail-closed，深度 reviewer 不自動把草稿標 FAIL。

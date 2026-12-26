@@ -78,7 +78,17 @@ For an agent host, preserve the runtime skills as sibling directories and regist
 
 ## Universal agent integration
 
-Use the shared [agent interface](skills/novel-operating-system/references/agent-integration.md) through **MCP stdio**, a **JSON CLI**, or **Python tools + dispatcher**. The same 10 tools discover/load all 17 skills, initialize projects, read durable resources, build context, and run existing graph/prose/Reality checks. OpenAI Chat Completions and Anthropic tool-schema exports are included. The independent-review process bridge accepts a host-supplied model adapter; Minis is optional. Writes require explicit host configuration, and models gain no canonical-commit authority.
+Use the shared [agent interface](skills/novel-operating-system/references/agent-integration.md) through **MCP stdio**, a **JSON CLI**, or **Python tools + dispatcher**. The same 11 tools discover/load all 17 skills, initialize projects, read durable resources, check serial deadlines, build context, and run existing graph/prose/Reality checks. OpenAI Chat Completions and Anthropic tool-schema exports are included. The independent-review process bridge accepts a host-supplied model adapter. Minis is optional. Writes require explicit host configuration, and models gain no canonical-commit authority.
+
+## Writing a serial
+
+Before drafting, call `novel_os_serial_brief` with the project ID and chapter, or run the read-only command below. It separates the next appearance of a clue, its planned payoff and the answer readers are waiting for. Review the cited ledger rows against the prose.
+
+```sh
+python3 skills/long-form-novel-writer/scripts/serial_brief.py --root PROJECT --chapter chapter-003
+```
+
+For a first read without outline spoilers, use `novel_os_build_context` with `profile=blind_read` and no query. For a host-authorized review of up to three consecutive chapters, see the [blind-reader protocol](skills/long-form-novel-writer/references/reviewer-protocol.md) and [worked opening](skills/long-form-novel-writer/references/serial-craft.md) in Traditional Chinese.
 
 ```sh
 python skills/novel-operating-system/scripts/novel_os_cli.py --projects-root /private/novels tools

@@ -132,13 +132,24 @@ wrapper objects; the `openai` export is specifically Chat Completions wire forma
    readiness checks; it may update derived indexes, so needs write permission.
 7. `novel_os_validate_graph`: preserve graph validation failures.
 8. `novel_os_build_context`: build source-bound, lossless-addressable context
-   packs. Use `read_project` to retrieve the resulting context files.
+   packs. Use `read_project` to retrieve the resulting context files. The default
+   `research` profile can include author notes. With `"profile":"blind_read"`,
+   omit `query`. The pack must fit the entire target chapter and excludes other
+   project resources. Check success and the manifest profile before reading the
+   result. Blind packs now use `context-packs/blind_read/<chapter>.md` and a JSON
+   sidecar. Do not fall back to the editorial pack at `context-packs/<chapter>.md`.
 9. `novel_os_inspect_prose`: deterministic prose checks on project Markdown.
 10. `novel_os_reality_gate`: check existing state JSON and prose with the existing
     Reality Gate. Missing/malformed state and empty/invalid UTF-8 prose fail with
     exit 2, `status=invalid_input`, `evaluation=not_evaluated`, and no inferred card.
     The facade propagates failure; MCP returns `isError=true`. This is one gate,
     not all seven or a proof of narrative quality.
+11. `novel_os_serial_brief` reads `plot-threads.md` and `reader-ledger.md` without
+    writing to the project. Example input `{"project_id":"synthetic-demo","chapter":"chapter-003"}`.
+    Check `data.result.coverage`, `manual` and omission counts before using `items`.
+    Dates track reappearances, payoffs and reader answers. The tool reads no prose
+    and has no authority to resolve them. Keep its output away from a blind reader.
+    See the [ledger format](../../long-form-novel-writer/references/reader-information.md).
 
 Resources return a SHA-256, character offset and `next_offset`; continue until
 `next_offset` is null, checking the hash if reading across concurrent edits.
@@ -161,6 +172,11 @@ runtime/CLI described by the skills. A tool-capable model gains no canon authori
 When no process/storage facility exists, explicitly use document mode.
 
 ## Any-framework independent review
+
+Use `--role blind-reader` for a chapter-only review. With `--chapter chapter-003`
+and `--blind-window 3`, the reviewer receives chapters 001 through 003 in order. No style
+sheet, editorial context, deadlines or later chapters are supplied. The host must
+isolate model history and external tools. See the [review protocol](../../long-form-novel-writer/references/reviewer-protocol.md).
 
 The existing `independent_review.py` now accepts `--adapter-command` or the
 host environment variable `NOVEL_OS_REVIEW_COMMAND`. Its value is a JSON argv

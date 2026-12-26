@@ -20,6 +20,16 @@ Novel OS 是一套可重複使用的 AI 代理技能與本機 Python 工具，�
 
 現提供 **MCP stdio、JSON CLI、Python dispatcher**，共用 17 個技能與原有狀態核心；另有 OpenAI Chat Completions／Anthropic 工具描述與任意宿主審稿橋接。請見[通用接入指南](../../../skills/novel-operating-system/references/agent-integration.md)。寫入由宿主明確開啟，正典權限不交給模型；實際框架與模型仍須驗證。
 
+## 開書與續寫
+
+開書可先看[《九號櫃》前三章示例](../../../skills/long-form-novel-writer/references/serial-craft.md)，從人物的一個選擇安排讀者期待與第一次回報。續寫前可用 `novel_os_serial_brief` 或以下唯讀指令查[伏筆與讀者問題的期限](../../../skills/long-form-novel-writer/references/reader-information.md)。
+
+```sh
+python3 skills/long-form-novel-writer/scripts/serial_brief.py --root PROJECT --chapter chapter-003
+```
+
+核對實稿時，`novel_os_build_context` 可指定 `profile=blind_read` 並省略查詢詞，取得單章閱讀資料包。若有獲准的模型橋接，可用[隔離盲讀](../../../skills/long-form-novel-writer/references/reviewer-protocol.md)連讀一至三章。到期提醒和讀者意見供作者判斷，不會改寫稿件或提交正典。
+
 ## 語言涵蓋範圍
 
 公開文件提供繁體中文、英文、日文、韓文、西班牙文、法文、德文及葡萄牙文版本。執行用技能、模板及其中的技術參考文件目前保留原有語言。本次八語文件發布不包含執行用內容的翻譯。

@@ -11,6 +11,7 @@ from review_evidence import (SCHEMA as REVIEW_SCHEMA, capture_source, check_bind
 ROLES={
 "continuity":"只找可定位的時間、事實、知識、動機、POV、世界規則矛盾。不要評論個人喜好。",
 "beta-reader":"以讀者角度描述理解、困惑、期待、情緒與承諾是否得到公平回應。不要改寫全文。",
+"blind-reader":"依序讀提供的正文。逐章說出哪個動作讓你在意誰、期待什麼，哪一刻改變了你的理解或讓等待有了回報。分開當時已看見、能推測和仍不明白的事，不能用後章答案倒推。前章停在哪裡？下一章怎麼接住？沒有依據就保留為疑問，不猜作者設定，不改稿。",
 "style-editor":"依風格契約找敘事距離、角色聲音、節奏、意象與重複漂移。不要把個人文風強加給文本。"
 }
 SCHEMA='''只輸出 JSON：{"summary":"...","issues":[{"category":"time|fact|knowledge|motivation|pov|world|reader|style","severity":"P0|P1|P2","claim":"...","evidence_a":{"file":"...","line":1,"quote":"..."},"evidence_b":{"file":"...","line":1,"quote":"..."},"minimal_fix":"...","confidence":0.0}],"questions":[]}。沒有雙證據的矛盾放 questions，不可判 P0。'''
@@ -38,6 +39,8 @@ def main():
     ap.add_argument("--root", required=True)
     ap.add_argument("--chapter")
     ap.add_argument("--role", choices=ROLES, default="continuity")
+    ap.add_argument("--blind-window", type=int, choices=(1, 2, 3),
+                    help="Read this many consecutive chapters ending at --chapter (blind-reader only)")
     ap.add_argument("--model")
     ap.add_argument("--context-pack")
     ap.add_argument("--max-tokens", type=int, default=2500)
@@ -61,27 +64,46 @@ def main():
         ap.error("--chapter and --model are required unless --check-review is used")
     if "/" in a.chapter or "\\" in a.chapter or a.chapter in {".", ".."}:
         ap.error("--chapter must be a single chapter identifier")
+    blind = a.role == "blind-reader"
+    if blind and a.context_pack is not None:
+        ap.error("blind-reader accepts only the chapter, not --context-pack")
+    if not blind and a.blind_window is not None:
+        ap.error("--blind-window requires --role blind-reader")
+    previous = []
+    if blind and (a.blind_window or 1) > 1:
+        match = re.fullmatch(r"chapter-([0-9]{1,6})", a.chapter)
+        if not match or int(match[1]) < a.blind_window:
+            ap.error("--blind-window requires enough consecutive chapter-NNN files")
+        last = int(match[1])
+        previous = [f"chapters/chapter-{n:0{len(match[1])}d}.md"
+                    for n in range(last - a.blind_window + 1, last)]
     draft_file = f"chapters/{a.chapter}.md"
     try:
         draft = capture_source(root, draft_file, normalize=True)
-        chapter = source_path(root, draft_file)
-        cp = Path(a.context_pack) if a.context_pack else root / "context-packs" / f"{a.chapter}.md"
-        cp_name = cp.absolute().relative_to(root).as_posix()
-        cp = source_path(root, cp_name)
         sources = {draft_file: draft}
-        style = ""
-        if (root / "style-sheet.md").exists():
-            sources["style-sheet.md"] = capture_source(root, "style-sheet.md", 12000, normalize=True)
-            style = sources["style-sheet.md"]["text"]
-        context = "（無 context pack）"
         bound_inputs = []
-        for path in (cp, cp.with_suffix(".json")):
-            if path.exists():
-                item = capture_source(root, path.relative_to(root).as_posix(), 0)
-                bound_inputs.extend(source_binding({item["file"]: item}))
-                if path == cp:
-                    context = item["text"]
-        receipt = assess_context(root, cp, context, min(len(context), 30000))
+        style = context = ""
+        if blind:
+            for name in previous:
+                sources[name] = capture_source(root, name, normalize=True)
+            if not all(s["text"].strip() for s in sources.values()):
+                raise ValueError("blind-reader needs non-empty chapter prose")
+            receipt = {"status": "excluded_for_blind_read", "sources": [],
+                       "reading_order": previous + [draft_file]}
+        else:
+            cp = Path(a.context_pack) if a.context_pack else root / "context-packs" / f"{a.chapter}.md"
+            cp = source_path(root, cp.absolute().relative_to(root).as_posix())
+            if (root / "style-sheet.md").exists():
+                sources["style-sheet.md"] = capture_source(root, "style-sheet.md", 12000, normalize=True)
+                style = sources["style-sheet.md"]["text"]
+            context = "（無 context pack）"
+            for path in (cp, cp.with_suffix(".json")):
+                if path.exists():
+                    item = capture_source(root, path.relative_to(root).as_posix(), 0)
+                    bound_inputs.extend(source_binding({item["file"]: item}))
+                    if path == cp:
+                        context = item["text"]
+            receipt = assess_context(root, cp, context, min(len(context), 30000))
         if receipt["status"] == "verified":
             context_sources = context_source_spans(root, receipt)
             # Full chapter/style snapshots already reflect their actual prompt prefix.
@@ -96,7 +118,10 @@ def main():
                 bound_inputs.append({"file": item["file"], "sha256": item["source_sha256"], "ranges": []})
     except (OSError, UnicodeError, ValueError) as error:
         raise SystemExit(f"review inputs unavailable: {error}")
-    prompt = f"你是獨立小說審稿者。角色：{a.role}。{ROLES[a.role]}\n{SCHEMA}\n以下引用可能不完整，正典以來源檔為準。行號以來源檔 1 起算；引用必須是唯一且連續的原文。\n\n# STYLE file=style-sheet.md\n{style[:12000]}\n# CONTEXT\n{context[:30000]}\n# CHAPTER file={draft_file}\n{draft['text']}"
+    prompt = f"你是獨立小說審稿者。角色：{a.role}。{ROLES[a.role]}\n{SCHEMA}\n以下引用可能不完整，正典以來源檔為準。行號以來源檔 1 起算；引用必須是唯一且連續的原文。\n\n"
+    if not blind:
+        prompt += f"# STYLE file=style-sheet.md\n{style[:12000]}\n# CONTEXT\n{context[:30000]}\n"
+    prompt += "\n\n".join(f"# CHAPTER file={name}\n{sources[name]['text']}" for name in previous + [draft_file])
     reviews = source_path(root, "reviews")
     reviews.mkdir(exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -161,6 +186,10 @@ def main():
         "chapter": {"characters": len(draft["text"]), "included_characters": len(draft["text"]), "omitted_characters": 0},
         "style": {"characters": len(style), "included_characters": min(len(style), 12000), "omitted_characters": max(0, len(style) - 12000)},
         "context": {"characters": len(context), "included_characters": min(len(context), 30000), "omitted_characters": max(0, len(context) - 30000)}}
+    if previous:
+        report["prompt_sections"]["prior_chapters"] = [
+            {"file": name, "included_characters": len(sources[name]["text"]), "omitted_characters": 0}
+            for name in previous]
     report["freshness"] = check_binding(root, binding)
     if report["freshness"]["status"] != "current":
         for finding in report["validation"]["findings"]:
