@@ -237,8 +237,9 @@ class AuthorDeskTests(unittest.TestCase):
 
     def test_initialized_scaffold_is_not_a_manuscript(self):
         # Real initializer, synthetic project only.
-        repo = Path(__file__).resolve().parents[4]
-        init = repo / "skills/long-form-novel-writer/scripts/init_novel_project.py"
+        # Source checkouts, bundles and installations all keep runtime skills as siblings.
+        skills_root = Path(__file__).resolve().parents[3]
+        init = skills_root / "long-form-novel-writer/scripts/init_novel_project.py"
         with tempfile.TemporaryDirectory() as td:
             subprocess.run(
                 [sys.executable, str(init), "--title", "Synthetic Empty Scaffold",
