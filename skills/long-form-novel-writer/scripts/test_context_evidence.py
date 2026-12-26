@@ -53,6 +53,46 @@ class ContextEvidenceTests(unittest.TestCase):
         self.assertEqual(summary["ranked_chunks"], summary["inline_chunks"] +
                          summary["addressable_overflow_chunks"] + summary["unlisted_ranked_chunks"])
 
+    def test_blind_read_includes_only_the_requested_chapter_in_text_order(self):
+        (self.root / "chapters").mkdir()
+        target = self.root / "chapters/sample.md"
+        target.write_text("# Start\nNo keyword here.\n# End\nThe final line.\n", encoding="utf-8")
+        (self.root / "chapters/future.md").write_text("sample SPOILER", encoding="utf-8")
+        (self.root / "style-sheet.md").write_text("sample SPOILER", encoding="utf-8")
+        (self.root / "entity-registry.json").write_text("invalid SPOILER", encoding="utf-8")
+        command = [sys.executable, str(SCRIPT), "--root", str(self.root),
+                   "--chapter", "sample", "--profile", "blind_read"]
+        editorial = self.root / "context-packs/sample.md"
+        editorial.parent.mkdir()
+        editorial.write_text("SPOILER", encoding="utf-8")
+        result = subprocess.run(command, check=True, capture_output=True, text=True)
+        self.pack = self.root / "context-packs/blind_read/sample.md"
+        self.assertEqual(Path(result.stdout.strip()), self.pack)
+        self.assertEqual(editorial.read_text(encoding="utf-8"), "SPOILER")
+        self.text = self.pack.read_text(encoding="utf-8")
+        self.assertNotIn("SPOILER", self.text)
+        self.assertNotIn("Signal", self.text)
+        self.assertLess(self.text.index("No keyword"), self.text.index("final line"))
+        receipt = self.assess()
+        self.assertEqual(receipt["status"], "verified")
+        self.assertEqual([i["file"] for i in receipt["sources"]], ["chapters/sample.md"] * 2)
+        self.assertEqual(receipt["selection_summary"]["unlisted_ranked_chunks"], 0)
+        target.write_text("First draft changed.", encoding="utf-8")
+        self.assertEqual(self.assess()["status"], "stale")
+
+    def test_blind_read_refuses_missing_empty_incomplete_and_hinted_inputs(self):
+        (self.root / "chapters").mkdir()
+        target = self.root / "chapters/sample.md"
+        for content, extra in [(None, []), (" \n", []), ("# A\n1\n# B\n2", ["--top-k", "1"]),
+                               ("visible", ["--query", "SPOILER"]), ("long " * 2000, ["--context-window", "14005"])]:
+            if content is not None:
+                target.write_text(content, encoding="utf-8")
+            proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.root),
+                                   "--chapter", "sample", "--profile", "blind_read", *extra], capture_output=True)
+            self.assertNotEqual(proc.returncode, 0, extra)
+            self.assertFalse((self.root / "context-packs/blind_read/sample.md").exists())
+            self.assertFalse((self.root / "context-packs/sample.md").exists())
+
     def many_chunks(self):
         self.source.write_text("\n".join(f"# Synthetic {i}\nSignal content {i}." for i in range(12)),
                                encoding="utf-8")

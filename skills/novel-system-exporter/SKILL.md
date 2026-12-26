@@ -1,7 +1,7 @@
 ---
 name: novel-system-exporter
 metadata:
-  version: "2.11.1"
+  version: "2.12.0"
 description: 當使用者要求匯出／分享／移植整套小說系統、把小說寫作工作流交給其他 AI、建立可安裝的小說技能包、在新環境自動部署長篇小說／斷更小說補完／角色研究／世界觀／行為校準／關係圖譜／互動小說能力，或要求「小說系統匯出技能」「novel OS export」「portable novel skill」時使用。將已驗證的小說系統封裝為可攜 Skill bundle，安裝後以 novel-operating-system 作為單一入口，自動佈置其餘協作技能與本地專案骨架；匯出時必須先說明目標 AI 框架所需的 Skills runtime、檔案／shell／Python、圖譜、持久儲存、模型審稿與研究工具依賴，並給出可執行的 adapter／降級步驟；不匯出使用者私人小說內容，除非另行明確要求。
 ---
 
@@ -10,6 +10,8 @@ description: 當使用者要求匯出／分享／移植整套小說系統、把�
 將本機的小說能力封裝為**可安裝、可驗證、可離線使用**的「Novel OS」。匯出的不是某個專案的故事資料，而是可重複使用的工作流、模板、檢查器與狀態架構。
 
 ## 匯出範圍
+
+技能類優先使用 Rust。現有打包、驗證與安裝使用 Python 3.10+ 標準庫及 UTF-8。連載提醒與盲讀沿用長篇技能，隨套件驗證；獨立審稿模型由宿主另行提供。
 
 核心入口為 `novel-operating-system`；它會協調 16 個專業能力，連同入口共 **17 個 Skill**：`public-web-research` 負責安全、可恢復、可稽核的公開 HTTP(S) acquisition、raw／Markdown／candidate staging 與 browser/Crawl4AI 可選升級；`novel-reality-state-engine` 負責跨作品事件、時間、資源、生理／認知容量、心理機制與正文 Reality Gate；`novel-model-capability-compatibility` 負責模型／供應商／endpoint 的能力契約、probe、adapter、fallback 與切換後回歸；`novel-sensory-sound-prose` 負責可重用的聽感、狀聲詞與五感文筆層。
 

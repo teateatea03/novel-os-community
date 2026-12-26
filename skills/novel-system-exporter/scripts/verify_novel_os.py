@@ -22,10 +22,12 @@ def main():
  rows.append(run('novel_judge',[sys.executable,'-m','unittest','discover','-s','novel_judge','-t','.','-p','test_*.py'],cwd=interactive))
  rows.append(run('behavior_calibration',[sys.executable,'-m','unittest','discover','-s',str(skills/'human-behavior-personality-consultant'/'scripts'),'-p','test_*.py']))
  rows.append(run('longform_behavior_integration',[sys.executable,'-m','unittest','discover','-s',str(long/'scripts'),'-p','test_behavior_integration.py']))
+ rows.append(run('serial_brief',[sys.executable,str(long/'scripts/test_serial_brief.py')]))
  rows.append(run('longform_regression',[sys.executable,str(long/'scripts/run_regression.py')]))
  rows.append(run('reality_regression',[sys.executable,str(reality/'tests/test_reality_state.py')]))
  rows.append(run('capability_regression',[sys.executable,str(cap/'tests/test_capability_probe.py')]))
  if x.profile=='full':
+  rows.append(run('reader_isolation',[sys.executable,'-m','unittest','test_context_evidence','test_review_evidence'],cwd=long/'scripts'))
   with tempfile.TemporaryDirectory(prefix='novel-os-verify-') as td:
    evidence=Path(td)/'pilot.json';rows.append(run('phase_c_generalization',[sys.executable,str(long/'scripts/run_phase_c_pilot.py'),'--output',str(evidence)],timeout=1200))
  root=bundle

@@ -38,9 +38,19 @@ def main():
     a=ap.parse_args()
     if not a.chapter or a.chapter in {".", ".."} or any(c in a.chapter for c in ("/", "\\")):
         ap.error("--chapter must be one project-local filename stem")
-    root=Path(a.root).resolve(); query=a.query+" "+a.chapter; entities,always=registry_terms(root,query)
-    query+=" "+" ".join(n for e in entities for n in [e.get("canonical","")]+e.get("aliases",[]))
-    paths=[p for p in root.rglob("*.md") if not any(x in SKIP for x in p.parts)]
+    root=Path(a.root).resolve()
+    blind = a.profile == "blind_read"
+    if blind:
+        if a.query:
+            ap.error("blind_read does not accept an author query")
+        path = source_path(root, f"chapters/{a.chapter}.md")
+        if not path.is_file():
+            ap.error("blind_read needs the requested chapter")
+        paths, entities, always, query = [path], [], [], ""
+    else:
+        query=a.query+" "+a.chapter; entities,always=registry_terms(root,query)
+        query+=" "+" ".join(n for e in entities for n in [e.get("canonical","")]+e.get("aliases",[]))
+        paths=[p for p in root.rglob("*.md") if not any(x in SKIP for x in p.parts)]
     docs=[]
     for p in paths: docs.extend(chunks(p,root))
     qt=Counter(toks(query)); df=Counter()
@@ -54,7 +64,7 @@ def main():
             if t in d["tokens"]: score+=qf*d["tokens"][t]*math.log((N+1)/(df[t]+1)+1)
         if any(x in d["file"] for x in structural): score+=0.25
         if d["file"] in source_boost: score+=4.0
-        d["score"]=round(score,4)
+        d["score"]=1.0 if blind else round(score,4)
     ranked=sorted((d for d in docs if d["score"]>0),key=lambda x:(-x["score"],x["file"],x["start"]))
     chosen=[]; used=0
     for d in ranked:
@@ -69,6 +79,11 @@ def main():
     admission=admit_sources(sources,profile=a.profile,context_window=a.context_window,context_policy=policy)
     allowed=set(admission.get("selected_sources",[]))
     inline=[d for d in chosen if f"{d['file']}:{d['start']}-{d['end']}" in allowed]
+    if blind:
+        if not any(d["text"].strip() for d in docs):
+            ap.error("blind_read needs non-empty chapter prose")
+        if len(inline) != len(docs) or used > a.budget or len(docs) > a.top_k:
+            ap.error("blind_read needs the entire chapter; increase --top-k, --budget or --context-window")
     overflow=[]
     if policy=="lossless-addressable":
         overflow=[source_record(d) for d in chosen if f"{d['file']}:{d['start']}-{d['end']}" not in allowed]
@@ -76,7 +91,10 @@ def main():
     selection_summary={"ranked_chunks":len(ranked), "inline_chunks":len(inline), "addressable_overflow_chunks":len(overflow), "unlisted_ranked_chunks":len(ranked)-len(inline)-len(overflow), "scope":"ranked_chunks_only_not_semantic_coverage"}
     chosen=inline
     used_chars=sum(len(d["text"]) for d in chosen)
-    out=source_path(root,f"context-packs/{a.chapter}.md"); source_path(root,f"context-packs/{a.chapter}.json"); out.parent.mkdir(exist_ok=True)
+    directory = "context-packs/blind_read" if blind else "context-packs"
+    out = source_path(root, f"{directory}/{a.chapter}.md")
+    source_path(root, f"{directory}/{a.chapter}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
     head=f"# Context Pack｜{a.chapter}\n\n- evidence_schema: {SCHEMA}\n- query: `{a.query}`\n- context_window: {a.context_window}\n- context_policy: {policy}\n- profile: {a.profile}\n- input_budget_tokens: {admission.get('input_budget')}\n- estimated_tokens: {admission.get('estimated_tokens', 0)}\n- used_characters: {used_chars}\n- admission: {admission.get('admission')}\n- forgotten_sources: {len(admission.get('forgotten_sources') or [])}\n- addressable_overflow: {len(overflow)}\n- selected entities: {', '.join(e.get('id','') for e in entities+always) or 'none'}\n- 注意：這是衍生檢索結果；寫作前回讀關鍵來源，不能取代正典與時間切片。lossless-addressable 不會把未內嵌來源摘要掉，只保留可回讀位址。\n"
     body=[]; records=[]; position=len(head)
     for d in chosen:

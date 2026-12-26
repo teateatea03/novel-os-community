@@ -178,9 +178,9 @@ sys.exit(int(os.environ.get('RETURN_CODE', '0')))
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ.get("PATH", ""),
                         PAYLOAD=json.dumps(payload()), SEEN=str(self.root / "seen.txt"))
 
-    def run_review(self, extra_args=(), **env):
+    def run_review(self, extra_args=(), chapter="demo", **env):
         result = subprocess.run([sys.executable, str(HERE / "independent_review.py"),
-                                 "--root", str(self.root), "--chapter", "demo", "--model", "synthetic",
+                                 "--root", str(self.root), "--chapter", chapter, "--model", "synthetic",
                                  "--adapter-command", json.dumps([sys.executable, str(self.bin / "minis-model-use")]), *extra_args],
                                 capture_output=True, text=True, env=dict(self.env, **env))
         self.assertTrue(result.stdout.strip(), result.stderr)
@@ -222,6 +222,74 @@ sys.exit(int(os.environ.get('RETURN_CODE', '0')))
         self.assertEqual((self.root / report["raw_file"]).read_text(), self.env["PAYLOAD"])
         self.assertEqual(report["freshness"]["status"], "current")
         self.assertIn("The cup is green.", (self.root / "seen.txt").read_text())
+
+    def test_blind_reader_never_loads_editorial_sources_and_binds_only_prose(self):
+        style = self.root / "style-sheet.md"
+        style.write_text("STYLE_SECRET", encoding="utf-8")
+        (self.root / "context-packs").mkdir()
+        pack = self.root / "context-packs/demo.md"
+        pack.write_text("ANSWER_SECRET", encoding="utf-8")
+        pack.with_suffix(".json").write_text("malformed private notes", encoding="utf-8")
+        result, report = self.run_review(["--role", "blind-reader"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        prompt = (self.root / "seen.txt").read_text(encoding="utf-8")
+        self.assertNotIn("_SECRET", prompt)
+        self.assertNotIn("# STYLE", prompt)
+        self.assertNotIn("# CONTEXT", prompt)
+        self.assertEqual(prompt.count("The cup is green."), 1)
+        self.assertEqual([b["file"] for b in report["source_binding"]], ["chapters/demo.md"])
+        self.assertEqual(report["context_receipt"]["status"], "excluded_for_blind_read")
+        self.assertEqual(report["prompt_sections"]["style"]["included_characters"], 0)
+        self.assertEqual(report["validation"]["findings"][0]["status"], "anchored")
+        self.assertEqual(report["status"], "machine_suggestion")
+        style.write_text("changed", encoding="utf-8")
+        self.assertEqual(recheck_report(self.root, report)["status"], "current")
+        self.draft.write_text("changed", encoding="utf-8")
+        self.assertEqual(recheck_report(self.root, report)["status"], "stale")
+
+    def test_blind_reader_rejects_author_pack_before_adapter_runs(self):
+        proc = subprocess.run([sys.executable, str(HERE / "independent_review.py"),
+                               "--root", str(self.root), "--chapter", "demo", "--model", "synthetic",
+                               "--role", "blind-reader", "--context-pack", str(self.draft),
+                               "--adapter-command", json.dumps([sys.executable, str(self.bin / "minis-model-use")])],
+                              capture_output=True, env=self.env)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn(b"--context-pack", proc.stderr)
+        self.assertFalse((self.root / "seen.txt").exists())
+
+    def test_blind_opening_in_order_with_cross_chapter_anchors_and_no_future(self):
+        files = [f"chapters/chapter-{n:03d}.md" for n in range(1, 5)]
+        for name, line in zip(files, ("First clue.", "Costly choice.", "Local payoff.", "FUTURE_SECRET")):
+            (self.root / name).write_text(line, encoding="utf-8")
+        data = payload()
+        data["issues"][0].update(category="reader", severity="P2",
+            evidence_a={"file": files[0], "line": 1, "quote": "First clue."},
+            evidence_b={"file": files[2], "line": 1, "quote": "Local payoff."})
+        result, report = self.run_review(["--role", "blind-reader", "--blind-window", "3"],
+                                         chapter="chapter-003", PAYLOAD=json.dumps(data))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        prompt = (self.root / "seen.txt").read_text(encoding="utf-8")
+        self.assertLess(prompt.index("First clue."), prompt.index("Costly choice."))
+        self.assertLess(prompt.index("Costly choice."), prompt.index("Local payoff."))
+        self.assertNotIn("FUTURE_SECRET", prompt)
+        self.assertEqual(report["context_receipt"]["reading_order"], files[:3])
+        self.assertEqual(report["validation"]["findings"][0]["status"], "anchored")
+        (self.root / files[1]).write_text("Different choice.", encoding="utf-8")
+        self.assertEqual(recheck_report(self.root, report)["status"], "stale")
+
+    def test_blind_window_does_not_skip_a_missing_or_empty_chapter(self):
+        self.draft.rename(self.root / "chapters/chapter-003.md")
+        first = self.root / "chapters/chapter-002.md"
+        for text in (None, " "):
+            if text is not None:
+                first.write_text(text, encoding="utf-8")
+            result = subprocess.run([sys.executable, str(HERE / "independent_review.py"),
+                                     "--root", str(self.root), "--chapter", "chapter-003", "--model", "synthetic",
+                                     "--role", "blind-reader", "--blind-window", "2",
+                                     "--adapter-command", json.dumps([sys.executable, str(self.bin / "minis-model-use")])],
+                                    capture_output=True, env=self.env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((self.root / "seen.txt").exists())
 
     def test_cli_containing_quotes_stay_unverified(self):
         data = payload()
