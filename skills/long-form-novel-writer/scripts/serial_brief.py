@@ -63,14 +63,21 @@ def ledger_rows(text, name):
     for i, line in enumerate(lines):
         if i < table_end:
             continue
-        line = line.strip()
-        if line.startswith(("~~~", "```")):
-            if fence is None:
-                fence = line[:3]
-            elif line.startswith(fence):
+        # The close must match the marker and full opening length, and
+        # carry no info string (CommonMark). Keep the existing conservative
+        # treatment of indented fence-like examples in the ledger format.
+        marker = re.fullmatch(r"[ \t]*(`{3,}|~{3,})(.*)", line)
+        if fence is not None:
+            if (marker and marker[1][0] == fence[0]
+                    and len(marker[1]) >= len(fence)
+                    and not marker[2].strip(" \t")):
                 fence = None
             continue
-        if fence or "|" not in line or i + 1 >= len(lines):
+        if marker:
+            fence = marker[1]
+            continue
+        line = line.strip()
+        if "|" not in line or i + 1 >= len(lines):
             continue
         header = ["狀態" if x == "當前狀態" else x for x in cells(line)]
         if not required.issubset(header):

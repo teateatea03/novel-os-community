@@ -93,6 +93,38 @@ class SerialBriefTests(unittest.TestCase):
         self.assertEqual([(r["id"], r["timing"]) for r in result["items"]],
                          [("F2", "due"), ("F1", "in_window")])
 
+    def test_only_matching_full_length_bare_fence_closes_example(self):
+        live = "| LIVE | synthetic | 1 | 1 | Active | 3 | 4 |\n"
+        example = "| EXAMPLE | synthetic | 1 | 1 | Active | 3 | 4 |\n"
+        for opening, not_closers, closing in (
+            ("````markdown", "```text\n````text\n~~~", "`````"),
+            ("~~~~markdown", "~~~\n~~~~text\n```", "  ~~~~  "),
+        ):
+            with self.subTest(opening=opening):
+                (self.root / "plot-threads.md").write_text(
+                    opening + "\n" + not_closers + "\n" + PLOT + example
+                    + closing + "\n\n" + PLOT + live, encoding="utf-8")
+                report = serial_brief(self.root, "4")
+                self.assertEqual(report["coverage"], "complete")
+                self.assertEqual(report["sources"][0]["rows"], 1)
+                self.assertEqual([(i["id"], i["action"]) for i in report["items"]],
+                                 [("LIVE", "revisit"), ("LIVE", "payoff")])
+                self.assertEqual(report["sources"][0]["file"], "plot-threads.md")
+
+    def test_indented_examples_remain_excluded(self):
+        example = PLOT + "| EXAMPLE | synthetic | 1 | 1 | Active | 3 | 4 |\n"
+        live = PLOT + "| LIVE | synthetic | 1 | 1 | Active | 3 | 4 |\n"
+        for indent in ("    ", "\t"):
+            with self.subTest(indent=repr(indent)):
+                fenced = "\n".join(indent + line for line in (
+                    "````markdown\n```text\n" + example + "````").splitlines())
+                (self.root / "plot-threads.md").write_text(
+                    fenced + "\n\n" + live, encoding="utf-8")
+                result = serial_brief(self.root, "4")
+                self.assertEqual(result["coverage"], "complete")
+                self.assertEqual(result["sources"][0]["rows"], 1)
+                self.assertEqual([i["id"] for i in result["items"]], ["LIVE", "LIVE"])
+
     def test_partial_reporting_for_invalid_progress_and_large_ledgers(self):
         self.write("| FA | note | 4 | 2 | Active | 6 | 10 |\n"
                    "| FB | note | 2 | 章末 | Active | 6 | 10 |\n"
