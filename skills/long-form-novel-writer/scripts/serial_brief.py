@@ -63,16 +63,17 @@ def ledger_rows(text, name):
     for i, line in enumerate(lines):
         if i < table_end:
             continue
-        # CommonMark top-level fences: a shorter fence or one with an
-        # info string cannot close the surrounding code example.
-        marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        # The close must match the marker and full opening length, and
+        # carry no info string (CommonMark). Keep the existing conservative
+        # treatment of indented fence-like examples in the ledger format.
+        marker = re.fullmatch(r"[ \t]*(`{3,}|~{3,})(.*)", line)
         if fence is not None:
             if (marker and marker[1][0] == fence[0]
                     and len(marker[1]) >= len(fence)
                     and not marker[2].strip(" \t")):
                 fence = None
             continue
-        if marker and (marker[1][0] == "~" or "`" not in marker[2]):
+        if marker:
             fence = marker[1]
             continue
         line = line.strip()
